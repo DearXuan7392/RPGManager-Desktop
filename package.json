@@ -6,8 +6,8 @@
   "chromium-args": "--disable-web-security",
   "window": {
     "title": "游戏启动器",
-    "width": 1000,
-    "height": 700,
+    "width": 1440,
+    "height": 900,
     "position": "center",
     "toolbar": false
   }

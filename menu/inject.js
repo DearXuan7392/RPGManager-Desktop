@@ -17,6 +17,11 @@
 // 作弊载荷由 Core 统一提供；这里用一次性内联 require，避免与 menu.js 的顶层 const core 冲突
 const CHEAT_SCRIPT_URL = 'file:///' + require('../core').cheatScriptPath('desktop').replace(/\\/g, '/');
 
+// 进入游戏会改 process.cwd()，返回主界面时要用这些原始值恢复
+const APP_CWD = process.cwd();
+const APP_MAIN = process.mainModule ? process.mainModule.filename : null;
+const APP_EXEC = process.execPath;
+
 const INJECT_INTERVAL = 200;   // 看护间隔
 const INJECT_RETRY_GAP = 1500; // 注入失败后的重试间隔
 
@@ -25,6 +30,31 @@ let frameWatchTimer = null;
 let injectedDoc = null;
 let injectedAt = 0;
 let retryCount = 0;
+let activeGamePath = null;
+
+/** 结束游戏：移除 iframe，恢复主界面与 Node 工作目录 */
+window.__rpgExitGame = function () {
+    if (frameWatchTimer) {
+        clearInterval(frameWatchTimer);
+        frameWatchTimer = null;
+    }
+    if (gameFrame && gameFrame.isConnected) gameFrame.remove();
+    gameFrame = null;
+    injectedDoc = null;
+
+    if (gameBackdrop && gameBackdrop.isConnected) gameBackdrop.remove();
+    gameBackdrop = null;
+
+    ratioLocked = false;
+    if (activeGamePath && window.CloudSync) window.CloudSync.unwatchGame(activeGamePath);
+    activeGamePath = null;
+
+    try { process.chdir(APP_CWD); } catch (e) { console.error('[注入器] 恢复目录失败:', e); }
+    if (process.mainModule) process.mainModule.filename = APP_MAIN;
+    process.execPath = APP_EXEC;
+
+    if (window.loadGameList) window.loadGameList();
+};
 
 /**
  * 阉割 process.exit：游戏检测到"异常"时无法自我了断（Node 级，长期有效）
@@ -43,11 +73,17 @@ function patchProcessExit(win) {
  * 把 cheat.js 作为 <script> 塞进目标文档（在目标页面的执行环境里运行）
  */
 function injectCheatScript(doc) {
-    doc.querySelectorAll('script[data-rpg-cheat]').forEach(n => n.remove());
+    doc.querySelectorAll('script[data-rpg-cheat], script[data-rpg-cheat-flag]').forEach(n => n.remove());
+
+    const cheatMenu = !window.AppSettings || window.AppSettings.get().cheatMenu;
+    const flag = doc.createElement('script');
+    flag.setAttribute('data-rpg-cheat-flag', '1');
+    flag.textContent = 'window.__RPG_CHEAT_UI__ = ' + (cheatMenu ? 'true' : 'false') + ';';
 
     const script = doc.createElement('script');
     script.setAttribute('data-rpg-cheat', '1');
     script.src = CHEAT_SCRIPT_URL;
+    (doc.head || doc.documentElement).appendChild(flag);
     (doc.head || doc.documentElement).appendChild(script);
 }
 
@@ -249,6 +285,7 @@ function mountGameFrame(gamePath) {
     if (gameFrame && gameFrame.isConnected) {
         gameFrame.remove();
     }
+    activeGamePath = gamePath;
 
     const indexHtmlPath = 'file:///' + nodePath.resolve(gamePath, 'index.html').replace(/\\/g, '/');
     console.log('[启动器] 正在加载游戏: ' + indexHtmlPath);

@@ -69,10 +69,11 @@ function animateLayerOpacity(index, toOpacity, duration, changeSrc) {
 // 2. 生成并渲染游戏卡片
 function createGameCard(gameFolderName, gamePath) {
     const card = document.createElement('div');
-    card.className = 'game-card';
+    const blockedReason = window.CloudSync ? window.CloudSync.blockedText(gameFolderName) : '';
+    card.className = 'game-card' + (blockedReason ? ' sync-blocked' : '');
     card.dataset.gamePath = gamePath;
     card.dataset.gameName = gameFolderName;
-    card.title = gameFolderName;
+    card.title = blockedReason || gameFolderName;
 
     // 调用解密器模块获取精准的背景图
     const bgSrc = getTrueGameBackgroundImage(gamePath);
@@ -119,24 +120,57 @@ function createGameCard(gameFolderName, gamePath) {
         };
     }
 
-    // 2.3 生成游戏图标
-    const iconEl = document.createElement('img');
-    iconEl.className = 'game-icon';
+    // 2.3 卡片封面：无 / 游戏图标 / 游戏封面 / 模糊游戏封面
+    const coverMode = window.AppSettings
+        ? window.AppSettings.get().appearance.cardCover : 'title';
+
     const expectedIconPath = nodePath.join(gamePath, 'icon', 'icon.png');
-    
-    if (nodeFs.existsSync(expectedIconPath)) {
-        iconEl.src = 'file:///' + expectedIconPath.replace(/\\/g, '/');
-    } else {
-        iconEl.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="%234fc3f7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>';
+    const iconSrc = nodeFs.existsSync(expectedIconPath)
+        ? 'file:///' + expectedIconPath.replace(/\\/g, '/')
+        : 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="%234fc3f7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>';
+
+    if (coverMode !== 'off') {
+        const coverEl = document.createElement('div');
+        coverEl.className = 'game-cover';
+
+        if (coverMode === 'icon') {
+            const iconEl = document.createElement('img');
+            iconEl.className = 'game-cover-icon';
+            iconEl.src = iconSrc;
+            iconEl.alt = '';
+            coverEl.appendChild(iconEl);
+        } else if (bgSrc) {
+            const img = document.createElement('img');
+            img.className = 'game-cover-img';
+            img.src = bgSrc;
+            img.alt = '';
+            coverEl.appendChild(img);
+
+            // 有封面时把 icon 缩成角标，不抢画面
+            const iconEl = document.createElement('img');
+            iconEl.className = 'game-cover-icon';
+            iconEl.src = iconSrc;
+            coverEl.appendChild(iconEl);
+        } else {
+            const char = document.createElement('span');
+            char.className = 'game-cover-char';
+            char.innerText = gameFolderName.charAt(0);
+            coverEl.appendChild(char);
+        }
+        card.appendChild(coverEl);
     }
-    
+
     const nameEl = document.createElement('div');
     nameEl.className = 'game-name';
     nameEl.innerText = gameFolderName;
-
-    card.appendChild(iconEl);
     card.appendChild(nameEl);
-    card.onclick = () => launchGame(gamePath);
+    if (blockedReason) {
+        const badge = document.createElement('div');
+        badge.className = 'sync-badge';
+        badge.innerText = '同步中…';
+        card.appendChild(badge);
+    }
+    card.onclick = () => launchGame(gamePath, gameFolderName);
 
     gameListContainer.appendChild(card);
 }

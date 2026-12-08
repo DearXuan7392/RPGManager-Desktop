@@ -5,7 +5,13 @@ const gameListContainer = document.getElementById('game-list');
  * 启动游戏：不做整页跳转，把游戏挂到菜单页内的 iframe 中，
  * 这样菜单页（以及注入器）能一直活着。
  */
-function launchGame(gamePath) {
+function launchGame(gamePath, gameName) {
+    const name = gameName || nodePath.basename(gamePath);
+    if (window.CloudSync && window.CloudSync.isBlocked(name)) {
+        alert(window.CloudSync.blockedText(name) || '该游戏的存档正在同步，请稍候');
+        return;
+    }
+
     const saveDirPath = nodePath.resolve(gamePath, 'save');
     if (!nodeFs.existsSync(saveDirPath)) {
         nodeFs.mkdirSync(saveDirPath);
@@ -16,6 +22,7 @@ function launchGame(gamePath) {
     process.mainModule.filename = nodePath.resolve(gamePath, 'index.html');
     process.execPath = nodePath.resolve(gamePath, 'nw.exe');
 
+    if (window.CloudSync) window.CloudSync.watchGame(name, gamePath);
     patchProcessExit(window);
     mountGameFrame(gamePath);
 }
@@ -50,3 +57,8 @@ window.addEventListener('keydown', function (e) {
 });
 
 scanGames();
+
+// 设置加载后启动云同步检查；状态变化时刷新卡片上的同步标记
+if (window.CloudSync) {
+    window.CloudSync.start(function () { scanGames(); });
+}
